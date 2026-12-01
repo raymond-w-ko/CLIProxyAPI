@@ -308,7 +308,7 @@ func issue6199AssertCreditsBalance(t *testing.T, auth *cliproxyauth.Auth, amount
 	if !found || !valid || !balance.Known || balance.CreditAmount != amount {
 		t.Errorf("published credits balance = %#v, want known balance %g", value, amount)
 	}
-	hint, known := cliproxyauth.GetAntigravityCreditsHint(auth.ID, auth.RegistrationEpoch)
+	hint, known := cliproxyauth.GetAntigravityCreditsHintForAuth(auth)
 	if !known || !hint.Known || !hint.Available || hint.CreditAmount != amount {
 		t.Errorf("published credits hint = %#v (found=%t), want available balance %g", hint, known, amount)
 	}

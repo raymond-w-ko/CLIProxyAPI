@@ -136,7 +136,12 @@ func (m *Manager) pickWithDurableAffinity(ctx context.Context, providers []strin
 		}
 	}
 	quotaReason, quotaReset := m.durableOwnerExhaustion(owner, model)
-	if owner != "" && quotaReason == "" {
+	keepalive := !isCountTokensOperationMetadata(opts.Metadata) && hasAntigravityProvider(providers) &&
+		cliproxysession.IsAntigravityPromptCacheKeepalivePayload(opts.OriginalRequest)
+	if keepalive && owner == "" {
+		return nil, nil, "", unboundKeepaliveError()
+	}
+	if owner != "" && (quotaReason == "" || keepalive) {
 		if pinned := pinnedAuthIDFromMetadata(opts.Metadata); pinned != "" && pinned != owner {
 			return nil, nil, "", durableAffinityError("session_affinity_conflict", "requested credential conflicts with the durable session owner")
 		}
@@ -150,7 +155,7 @@ func (m *Manager) pickWithDurableAffinity(ctx context.Context, providers []strin
 		opts.Metadata = metadata
 	}
 	a, executor, provider, errPick := pick(opts)
-	if errPick != nil || a == nil {
+	if errPick != nil || a == nil || keepalive {
 		return a, executor, provider, errPick
 	}
 	if errBind := store.bind(key, a.ID, aliases...); errBind != nil {

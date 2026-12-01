@@ -50,6 +50,59 @@ func durableTestPick(m *Manager, model string, opts cliproxyexecutor.Options) (*
 	return a, errPick
 }
 
+func TestDurableAffinityAntigravityKeepaliveUsesSavedOwner(t *testing.T) {
+	withQuotaCooldownEnabled(t)
+	const provider = "antigravity"
+	const model = "gemini-4-carbon-high"
+	path := filepath.Join(t.TempDir(), "bindings.json")
+	ids := []string{t.Name() + "-a", t.Name() + "-b"}
+	for _, id := range ids {
+		registry.GetGlobalRegistry().RegisterClient(id, provider, []*registry.ModelInfo{{ID: model}})
+		t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(id) })
+	}
+	newManager := func() *Manager {
+		selector := NewSessionAffinitySelectorWithConfig(SessionAffinityConfig{File: path, Fallback: &FillFirstSelector{}})
+		t.Cleanup(selector.Stop)
+		manager := NewManager(nil, selector, nil)
+		manager.RegisterExecutor(schedulerTestExecutor{provider: provider})
+		for _, id := range ids {
+			if _, errRegister := manager.Register(WithSkipPersist(t.Context()), &Auth{ID: id, Provider: provider, Status: StatusActive}); errRegister != nil {
+				t.Fatal(errRegister)
+			}
+		}
+		return manager
+	}
+	keepalive := durableTestOptions()
+	keepalive.OriginalRequest = []byte(`{"requestType":"agent","request":{"labels":{"prompt_cache_keep_alive":"true"},"contents":[{"role":"user","parts":[{"text":"."}]}]}}`)
+	manager := newManager()
+	if auth, _, errPick := manager.pickNext(t.Context(), provider, model, keepalive, nil); auth != nil || !isUnboundKeepaliveError(errPick) {
+		t.Fatalf("unbound keepalive picked %v with error %v", auth, errPick)
+	}
+	auth, _, errPick := manager.pickNext(t.Context(), provider, model, durableTestOptions(), nil)
+	if errPick != nil || auth == nil {
+		t.Fatalf("initial session selection = %v, %v", auth, errPick)
+	}
+	owner := auth.ID
+	restarted := newManager()
+	if auth, _, errPick = restarted.pickNext(t.Context(), provider, model, keepalive, nil); errPick != nil || auth == nil || auth.ID != owner {
+		t.Fatalf("keepalive after restart = %v, %v; want %s", auth, errPick, owner)
+	}
+	cooldown := time.Hour
+	restarted.MarkResult(t.Context(), Result{AuthID: owner, Provider: provider, Model: model,
+		Error: &Error{Code: ErrorCodeModelQuota, HTTPStatus: 429}, RetryAfter: &cooldown})
+	if auth, _, errPick = restarted.pickNext(t.Context(), provider, model, keepalive, nil); auth != nil || errPick == nil {
+		t.Fatalf("keepalive with exhausted owner picked %v with error %v", auth, errPick)
+	}
+	store, errStore := restarted.durableStore(restarted.durableAffinitySelector())
+	if errStore != nil {
+		t.Fatal(errStore)
+	}
+	sessionID, _ := extractExplicitSessionIDs(keepalive.Headers, keepalive.OriginalRequest, keepalive.Metadata)
+	if saved := store.owner(durableSessionKey(provider, sessionID, keepalive)); saved != owner {
+		t.Fatalf("keepalive changed saved owner to %q, want %q", saved, owner)
+	}
+}
+
 func TestDurableAffinityClaudeThreadCannotRestorePreviousOwner(t *testing.T) {
 	withQuotaCooldownEnabled(t)
 	for _, stream := range []bool{false, true} {
