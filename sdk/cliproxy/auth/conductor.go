@@ -210,6 +210,7 @@ type Manager struct {
 	// Keep durable stores across selector reloads, including in-flight selections.
 	durableStoresMu           sync.Mutex
 	durableStores             map[string]*durableSessionStore
+	lazyAntigravityCatalog    func(context.Context, string)
 	inFlightTracker           *inFlightTracker
 	store                     Store
 	cooldownStore             CooldownStateStore
