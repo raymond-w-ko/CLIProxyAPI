@@ -64,3 +64,21 @@ func TestDurableAffinityPoolCooldownUsesEligibleOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestDurableAffinityOverloadKeepsOwnersRetryAfter(t *testing.T) {
+	manager, ids := durableTestManager(t, filepath.Join(t.TempDir(), "bindings.json"))
+	opts := durableTestOptions()
+	if owner, errPick := durableTestPick(manager, "model-one", opts); errPick != nil || owner == nil || owner.ID != ids[0] {
+		t.Fatalf("initial owner = %v, %v; want %s", owner, errPick, ids[0])
+	}
+	ctx := t.Context()
+	providers := []string{"claude"}
+	upstreamErr := newIssue8789Upstream502(time.Minute)
+	attempted := map[string]struct{}{ids[0]: {}}
+	if got := manager.annotatePoolCooldownTerminalErrorWithAttempted(ctx, providers, "model-one", opts, upstreamErr, time.Time{}, attempted); got != upstreamErr {
+		t.Fatalf("pre-output overload changed owner's retry hint: %T %v", got, got)
+	}
+	if got := manager.AnnotateMidStreamOverloadRetryAfter(ctx, providers, "model-one", opts, ids[0], upstreamErr); got != upstreamErr {
+		t.Fatalf("mid-stream overload changed owner's retry hint: %T %v", got, got)
+	}
+}
