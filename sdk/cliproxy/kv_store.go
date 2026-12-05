@@ -20,7 +20,13 @@ func (s *Service) applyKVStoreConfig(cfg *config.Config) error {
 		}
 		return nil
 	}
-	if errConfigure := kvstore.ConfigureLocal(true, cfg.EffectiveKVStorePath()); errConfigure != nil {
+	if errConfigure := kvstore.ConfigureLocal(
+		true,
+		cfg.EffectiveKVStorePath(),
+		kvstore.WithSyncMode(cfg.EffectiveKVStoreSyncMode()),
+		kvstore.WithSyncInterval(cfg.EffectiveKVStoreSyncInterval()),
+		kvstore.WithTTLRefreshThreshold(cfg.EffectiveKVStoreTTLRefreshThreshold()),
+	); errConfigure != nil {
 		return fmt.Errorf("configure local kv store: %w", errConfigure)
 	}
 	return nil
