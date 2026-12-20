@@ -31,6 +31,7 @@ auths/*
 
 # Documentation
 docs/*
+!docs/codex-persistent.md
 !docs/management-api-v8.md
 !docs/durable-session-affinity.md
 !docs/websocket-tunnel.md
